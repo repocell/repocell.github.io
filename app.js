@@ -11,7 +11,10 @@ const CONFIG = {
   repo: "app-releases",
   cacheKey: "repocell_releases_cache_v1",
   langKey: "repocell_lang_v1",
-  revalidateGapMs: 20 * 1000,
+  snapshotUrl: "./releases.json",
+  revalidateGapMs: 60 * 1000,
+  pollIntervalMs: 2 * 60 * 1000,
+  lowQuotaPollIntervalMs: 5 * 60 * 1000,
   maxReleases: 10,
 };
 
@@ -74,6 +77,8 @@ const I18N = {
     "toast.copiedLink": "Direct download link copied",
     "toast.copiedCmd": "Install command copied",
     "toast.refreshed": "Release metadata is up to date",
+    "toast.newRelease": "New release live: {tag}",
+    "toast.packagesUpdated": "Packages updated for {tag}",
     "toast.refreshError": "Could not refresh right now",
     "cta.winMain": "Download for Windows",
     "cta.linuxFlatpakMain": "Download for Linux (Flatpak)",
@@ -176,6 +181,8 @@ const I18N = {
     "toast.copiedLink": "Doğrudan indirme bağlantısı kopyalandı",
     "toast.copiedCmd": "Kurulum komutu kopyalandı",
     "toast.refreshed": "Sürüm bilgileri güncellendi",
+    "toast.newRelease": "Yeni sürüm yayınlandı: {tag}",
+    "toast.packagesUpdated": "Paket listesi güncellendi: {tag}",
     "toast.refreshError": "Şu an yenilenemedi",
     "cta.winMain": "Windows İçin İndir",
     "cta.linuxFlatpakMain": "Linux İçin İndir (Flatpak)",
@@ -251,6 +258,10 @@ const state = {
   releases: [],
   latestRelease: null,
   classifiedAssets: [],
+  fingerprint: "",
+  rateLimitRemaining: null,
+  rateLimitResetAt: 0,
+  pollTimer: null,
   visitor: { os: "windows", distro: "generic" },
   toastTimer: null,
 };
@@ -561,21 +572,47 @@ function readCache() {
   }
 }
 
-function writeCache(releases, etag) {
-  try {
-    const minimal = releases.map((r) => ({
+function normalizeReleases(releases) {
+  return (Array.isArray(releases) ? releases : [])
+    .filter((r) => r && !r.draft)
+    .map((r) => ({
       tag_name: r.tag_name || "",
       name: r.name || r.tag_name || "",
       html_url: r.html_url || LATEST_RELEASE_PAGE_URL,
       published_at: r.published_at || r.created_at || "",
       prerelease: Boolean(r.prerelease),
-      draft: Boolean(r.draft),
+      draft: false,
       assets: (Array.isArray(r.assets) ? r.assets : []).map((a) => ({
         name: a.name || "",
         size: Number(a.size) || 0,
+        updated_at: a.updated_at || "",
         browser_download_url: a.browser_download_url || "",
       })),
     }));
+}
+
+function getReleasesFingerprint(releases) {
+  return normalizeReleases(releases)
+    .map((r) => {
+      const assetsSig = r.assets
+        .map((a) => `${a.name}:${a.size}:${a.updated_at}:${a.browser_download_url}`)
+        .sort()
+        .join(",");
+      return `${r.tag_name}|${r.published_at}|${r.prerelease ? 1 : 0}|${assetsSig}`;
+    })
+    .join(";");
+}
+
+function pickLatestTimestamp(releases) {
+  const valid = normalizeReleases(releases);
+  const latest = valid.find((r) => !r.prerelease) || valid[0];
+  const ts = latest?.published_at ? Date.parse(latest.published_at) : 0;
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function writeCache(releases, etag) {
+  try {
+    const minimal = normalizeReleases(releases);
     localStorage.setItem(
       CONFIG.cacheKey,
       JSON.stringify({
@@ -589,11 +626,54 @@ function writeCache(releases, etag) {
   }
 }
 
+function updateRateLimitFromHeaders(headers) {
+  if (!headers) return;
+  const remRaw = headers.get("X-RateLimit-Remaining");
+  if (remRaw !== null && remRaw !== "") {
+    const rem = Number(remRaw);
+    if (Number.isFinite(rem)) {
+      state.rateLimitRemaining = rem;
+    }
+  }
+  const resetRaw = headers.get("X-RateLimit-Reset");
+  if (resetRaw !== null && resetRaw !== "") {
+    const resetSec = Number(resetRaw);
+    if (Number.isFinite(resetSec) && resetSec > 0) {
+      if (state.rateLimitRemaining === 0) {
+        state.rateLimitResetAt = resetSec * 1000 + 5000;
+      } else {
+        state.rateLimitResetAt = 0;
+      }
+    }
+  }
+}
+
+async function fetchStaticSnapshot() {
+  try {
+    const bucket = Math.floor(Date.now() / (2 * 60 * 1000));
+    const res = await fetch(`${CONFIG.snapshotUrl}?v=${bucket}`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : Array.isArray(data?.releases) ? data.releases : null;
+    if (!list || !list.length) return null;
+    return {
+      releases: normalizeReleases(list),
+      generatedAt: data?.generatedAt ? Date.parse(data.generatedAt) || Date.now() : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function hydrateReleases(releases, status, syncedAt) {
-  const valid = (Array.isArray(releases) ? releases : []).filter((r) => r && !r.draft);
+  const valid = normalizeReleases(releases);
   const latest = valid.find((r) => !r.prerelease) || valid[0] || null;
   state.releases = valid;
   state.latestRelease = latest;
+  state.fingerprint = getReleasesFingerprint(valid);
   state.classifiedAssets = latest
     ? (latest.assets || []).map(classifyAsset).sort((a, b) => a.order - b.order)
     : [];
@@ -614,15 +694,58 @@ function hydrateReleases(releases, status, syncedAt) {
   renderAll();
 }
 
+function notifyIfReleasesChanged(prevTag, prevFingerprint, nextReleases, manual) {
+  const nextFingerprint = getReleasesFingerprint(nextReleases);
+  const valid = normalizeReleases(nextReleases);
+  const nextLatest = valid.find((r) => !r.prerelease) || valid[0] || null;
+  const nextTag = nextLatest?.tag_name || "";
+
+  if (prevFingerprint && nextFingerprint && prevFingerprint !== nextFingerprint) {
+    if (prevTag && nextTag && prevTag !== nextTag) {
+      showToast(t("toast.newRelease", { tag: nextTag }));
+      return;
+    }
+    if (nextTag) {
+      showToast(t("toast.packagesUpdated", { tag: nextTag }));
+      return;
+    }
+  }
+  if (manual) {
+    showToast(t("toast.refreshed"));
+  }
+}
+
+function scheduleNextPoll() {
+  clearTimeout(state.pollTimer);
+  if (document.visibilityState !== "visible") return;
+
+  let delay = CONFIG.pollIntervalMs;
+  if (state.rateLimitResetAt > Date.now()) {
+    delay = Math.max(CONFIG.lowQuotaPollIntervalMs, state.rateLimitResetAt - Date.now());
+  } else if (typeof state.rateLimitRemaining === "number" && state.rateLimitRemaining <= 15) {
+    delay = CONFIG.lowQuotaPollIntervalMs;
+  }
+
+  state.pollTimer = setTimeout(() => {
+    syncReleases({ force: false, manual: false });
+  }, delay);
+}
+
 async function syncReleases({ force = false, manual = false } = {}) {
   const now = Date.now();
   if (state.isFetching) return;
-  if (!force && now - state.lastAttemptAt < CONFIG.revalidateGapMs) return;
+  if (!force && now - state.lastAttemptAt < CONFIG.revalidateGapMs) {
+    scheduleNextPoll();
+    return;
+  }
 
   state.isFetching = true;
   state.lastAttemptAt = now;
   const refreshBtn = document.getElementById("refreshBtn");
   refreshBtn?.classList.add("spinning");
+
+  const prevTag = state.latestRelease?.tag_name || "";
+  const prevFingerprint = state.fingerprint;
 
   const cached = readCache();
   if (cached && !state.latestRelease) {
@@ -632,40 +755,48 @@ async function syncReleases({ force = false, manual = false } = {}) {
   try {
     let releases = null;
     let etag = cached?.etag || "";
+    const isRateLimitedNow = !manual && state.rateLimitResetAt > Date.now();
 
-    // Direct GitHub Releases API with ETag conditional caching (304 = 0 quota)
-    const headers = { Accept: "application/vnd.github+json" };
-    if (cached?.etag && !manual) {
-      headers["If-None-Match"] = cached.etag;
-    }
-
-    let res = await fetch(API_RELEASES_LIST, { cache: "no-store", headers });
-
-    if (res.status === 304 && cached) {
-      writeCache(cached.releases, cached.etag);
-      hydrateReleases(cached.releases, "live", Date.now());
-      if (manual) showToast(t("toast.refreshed"));
-      return;
-    }
-
-    if (res.ok) {
-      const json = await res.json();
-      if (Array.isArray(json) && json.length > 0) {
-        releases = json;
-        etag = res.headers.get("ETag") || "";
+    if (!isRateLimitedNow) {
+      const headers = { Accept: "application/vnd.github+json" };
+      if (cached?.etag && !manual) {
+        headers["If-None-Match"] = cached.etag;
       }
-    }
 
-    if (!releases) {
-      res = await fetch(API_RELEASE_LATEST, {
-        cache: "no-store",
-        headers: { Accept: "application/vnd.github+json" },
-      });
-      if (res.ok) {
-        const single = await res.json();
-        if (single && single.tag_name) {
-          releases = [single];
+      let res = await fetch(API_RELEASES_LIST, { cache: "no-store", headers });
+      updateRateLimitFromHeaders(res.headers);
+
+      if (res.status === 304 && cached) {
+        writeCache(cached.releases, cached.etag);
+        hydrateReleases(cached.releases, "live", Date.now());
+        if (manual) showToast(t("toast.refreshed"));
+        return;
+      }
+
+      if (res.status === 403 || res.status === 429) {
+        if (state.rateLimitResetAt <= Date.now()) {
+          state.rateLimitResetAt = Date.now() + 10 * 60 * 1000;
+        }
+      } else if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json) && json.length > 0) {
+          releases = json;
           etag = res.headers.get("ETag") || "";
+        }
+      }
+
+      if (!releases && res.status !== 403 && res.status !== 429) {
+        res = await fetch(API_RELEASE_LATEST, {
+          cache: "no-store",
+          headers: { Accept: "application/vnd.github+json" },
+        });
+        updateRateLimitFromHeaders(res.headers);
+        if (res.ok) {
+          const single = await res.json();
+          if (single && single.tag_name) {
+            releases = [single];
+            etag = res.headers.get("ETag") || "";
+          }
         }
       }
     }
@@ -673,13 +804,42 @@ async function syncReleases({ force = false, manual = false } = {}) {
     if (releases && releases.length > 0) {
       writeCache(releases, etag);
       hydrateReleases(releases, "live", Date.now());
-      if (manual) showToast(t("toast.refreshed"));
+      notifyIfReleasesChanged(prevTag, prevFingerprint, releases, manual);
+      return;
+    }
+
+    // Zero-rate-limit same-origin snapshot fallback
+    const snapshot = await fetchStaticSnapshot();
+    if (snapshot && snapshot.releases.length > 0) {
+      const useCacheInstead =
+        cached &&
+        cached.releases.length > 0 &&
+        pickLatestTimestamp(cached.releases) > pickLatestTimestamp(snapshot.releases);
+
+      if (useCacheInstead) {
+        hydrateReleases(cached.releases, "cached", cached.fetchedAt);
+      } else {
+        hydrateReleases(snapshot.releases, "cached", snapshot.generatedAt);
+        notifyIfReleasesChanged(prevTag, prevFingerprint, snapshot.releases, false);
+      }
+      if (manual) showToast(t("toast.refreshError"));
       return;
     }
 
     throw new Error("No release data");
   } catch {
-    if (cached) {
+    const snapshot = await fetchStaticSnapshot();
+    if (snapshot && snapshot.releases.length > 0) {
+      const useCacheInstead =
+        cached &&
+        cached.releases.length > 0 &&
+        pickLatestTimestamp(cached.releases) > pickLatestTimestamp(snapshot.releases);
+      if (useCacheInstead) {
+        hydrateReleases(cached.releases, "cached", cached.fetchedAt);
+      } else {
+        hydrateReleases(snapshot.releases, "cached", snapshot.generatedAt);
+      }
+    } else if (cached) {
       hydrateReleases(cached.releases, "cached", cached.fetchedAt);
     } else {
       hydrateReleases([], "fallback", 0);
@@ -688,6 +848,7 @@ async function syncReleases({ force = false, manual = false } = {}) {
   } finally {
     state.isFetching = false;
     refreshBtn?.classList.remove("spinning");
+    scheduleNextPoll();
   }
 }
 
@@ -1168,6 +1329,33 @@ function bindEvents() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       syncReleases({ force: false, manual: false });
+    } else {
+      clearTimeout(state.pollTimer);
+    }
+  });
+
+  window.addEventListener("focus", () => {
+    syncReleases({ force: false, manual: false });
+  });
+
+  window.addEventListener("online", () => {
+    syncReleases({ force: true, manual: false });
+  });
+
+  window.addEventListener("storage", (e) => {
+    if (e.key !== CONFIG.cacheKey || !e.newValue) return;
+    try {
+      const parsed = JSON.parse(e.newValue);
+      if (!parsed || !Array.isArray(parsed.releases) || !parsed.releases.length) return;
+      const nextFp = getReleasesFingerprint(parsed.releases);
+      if (nextFp && nextFp !== state.fingerprint) {
+        const prevTag = state.latestRelease?.tag_name || "";
+        const prevFp = state.fingerprint;
+        hydrateReleases(parsed.releases, "live", parsed.fetchedAt || Date.now());
+        notifyIfReleasesChanged(prevTag, prevFp, parsed.releases, false);
+      }
+    } catch {
+      // Ignore malformed storage events
     }
   });
 }

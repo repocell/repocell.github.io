@@ -1,7 +1,6 @@
 {
-  "name": "Repocell Releases",
+  "name": "Repocell",
   "short_name": "Repocell",
-  "description": "Direct desktop package release mirror",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#080c14",

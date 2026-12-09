@@ -96,7 +96,7 @@ export async function GET(request) {
           status: 502,
           headers: {
             "Cache-Control": "no-store",
-            "X-Robots-Tag": "noindex, nofollow, noarchive",
+            "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate, noai, noimageai",
           },
         }
       );
@@ -122,7 +122,7 @@ export async function GET(request) {
         headers: {
           "Cache-Control": cacheHeader,
           "Vercel-CDN-Cache-Control": cdnCacheHeader,
-          "X-Robots-Tag": "noindex, nofollow, noarchive",
+          "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate, noai, noimageai",
         },
       }
     );
@@ -133,7 +133,7 @@ export async function GET(request) {
         status: 502,
         headers: {
           "Cache-Control": "no-store",
-          "X-Robots-Tag": "noindex, nofollow, noarchive",
+          "X-Robots-Tag": "noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate, noai, noimageai",
         },
       }
     );

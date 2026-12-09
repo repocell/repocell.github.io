@@ -868,7 +868,7 @@ function renderPackagesGrid() {
       <div class="pkg-empty">
         <p><strong>${escapeHtml(t("pkg.fallbackTitle"))}</strong></p>
         <p>${escapeHtml(t("pkg.fallbackDesc"))}</p>
-        <a class="btn btn-primary btn-sm" href="${escapeHtml(mirrorUrl)}" target="_blank" rel="noopener noreferrer">
+        <a class="btn btn-primary btn-sm" href="${escapeHtml(mirrorUrl)}" target="_blank" rel="noopener noreferrer nofollow">
           ${ICONS.download}
           <span>${escapeHtml(t("pkg.fallbackBtn"))}</span>
         </a>
@@ -930,7 +930,7 @@ function renderPackagesGrid() {
           ${cmdBlock}
 
           <div class="pkg-actions">
-            <a class="btn btn-primary btn-sm" href="${escapeHtml(asset.url)}" rel="noopener noreferrer">
+            <a class="btn btn-primary btn-sm" href="${escapeHtml(asset.url)}" rel="noopener noreferrer nofollow">
               ${ICONS.download}
               <span>${escapeHtml(t("pkg.download"))}</span>
             </a>
@@ -1077,7 +1077,7 @@ function renderHistory() {
       const chips = assets
         .map(
           (a) => `
-          <a class="history-asset-chip" href="${escapeHtml(a.url)}" rel="noopener noreferrer">
+          <a class="history-asset-chip" href="${escapeHtml(a.url)}" rel="noopener noreferrer nofollow">
             ${escapeHtml(a.name)} <span>(${escapeHtml(formatSize(a.size))})</span>
           </a>
         `

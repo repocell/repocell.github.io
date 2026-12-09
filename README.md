@@ -8,7 +8,7 @@ Vercel-ready dynamic download portal that fetches the latest desktop release pac
 - **Automatic Client Fallback:** Falls back automatically to the GitHub Releases API (with ETag `304 Not Modified` caching), browser cache, or direct mirror links if deployed on static-only hosting.
 - **Automatic Platform Detection:** Detects Windows, Linux (Debian/Ubuntu, Arch, Fedora, or generic Flatpak), and mobile browsers to highlight the best package automatically.
 - **Dynamic Package Discovery:** Renders `.exe`, `.flatpak`, `.pkg.tar.zst`, `.deb`, `.AppImage`, `.rpm`, `.dmg`, `.tar.gz`, and `.zip` assets automatically whenever a new release is published.
-- **Search Engine Privacy:** Ships with `noindex, nofollow` metadata, `robots.txt` disallow rules, and `X-Robots-Tag` headers in `vercel.json`.
+- **Search Engine Exclusion:** Enforces `X-Robots-Tag: noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate, noai, noimageai` across all routes and API responses, comprehensive HTML robot meta directives, `nofollow` outbound links, and a `robots.txt` configured so search engines receive `noindex` while AI/archive/SEO bots are blocked outright.
 - **TR / EN Interface:** Instant Turkish and English toggle with browser language auto-detection.
 
 ## Vercel Deployment

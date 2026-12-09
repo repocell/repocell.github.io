@@ -18,7 +18,6 @@ const CONFIG = {
 const REPO_URL = `https://github.com/${CONFIG.owner}/${CONFIG.repo}`;
 const RELEASES_PAGE_URL = `${REPO_URL}/releases`;
 const LATEST_RELEASE_PAGE_URL = `${REPO_URL}/releases/latest`;
-const LOCAL_API_RELEASES = "/api/releases";
 const API_RELEASES_LIST = `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/releases?per_page=${CONFIG.maxReleases}`;
 const API_RELEASE_LATEST = `https://api.github.com/repos/${CONFIG.owner}/${CONFIG.repo}/releases/latest`;
 
@@ -634,63 +633,39 @@ async function syncReleases({ force = false, manual = false } = {}) {
     let releases = null;
     let etag = cached?.etag || "";
 
-    // 1. Prefer same-origin Vercel API route (edge-cached, avoids visitor IP rate limits)
-    if (window.location.protocol === "http:" || window.location.protocol === "https:") {
-      try {
-        const apiUrl = manual ? `${LOCAL_API_RELEASES}?fresh=1` : LOCAL_API_RELEASES;
-        const localRes = await fetch(apiUrl, {
-          cache: manual ? "no-store" : "default",
-          headers: { Accept: "application/json" },
-        });
-        if (localRes.ok) {
-          const ct = localRes.headers.get("content-type") || "";
-          if (ct.includes("application/json")) {
-            const payload = await localRes.json();
-            if (Array.isArray(payload?.releases) && payload.releases.length > 0) {
-              releases = payload.releases;
-            }
-          }
-        }
-      } catch {
-        // Local serverless route unavailable (e.g. static-only host) — fall through to GitHub API
+    // Direct GitHub Releases API with ETag conditional caching (304 = 0 quota)
+    const headers = { Accept: "application/vnd.github+json" };
+    if (cached?.etag && !manual) {
+      headers["If-None-Match"] = cached.etag;
+    }
+
+    let res = await fetch(API_RELEASES_LIST, { cache: "no-store", headers });
+
+    if (res.status === 304 && cached) {
+      writeCache(cached.releases, cached.etag);
+      hydrateReleases(cached.releases, "live", Date.now());
+      if (manual) showToast(t("toast.refreshed"));
+      return;
+    }
+
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json) && json.length > 0) {
+        releases = json;
+        etag = res.headers.get("ETag") || "";
       }
     }
 
-    // 2. Direct GitHub Releases API fallback with ETag conditional caching (304 = 0 quota)
     if (!releases) {
-      const headers = { Accept: "application/vnd.github+json" };
-      if (cached?.etag && !manual) {
-        headers["If-None-Match"] = cached.etag;
-      }
-
-      let res = await fetch(API_RELEASES_LIST, { cache: "no-store", headers });
-
-      if (res.status === 304 && cached) {
-        writeCache(cached.releases, cached.etag);
-        hydrateReleases(cached.releases, "live", Date.now());
-        if (manual) showToast(t("toast.refreshed"));
-        return;
-      }
-
+      res = await fetch(API_RELEASE_LATEST, {
+        cache: "no-store",
+        headers: { Accept: "application/vnd.github+json" },
+      });
       if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json) && json.length > 0) {
-          releases = json;
+        const single = await res.json();
+        if (single && single.tag_name) {
+          releases = [single];
           etag = res.headers.get("ETag") || "";
-        }
-      }
-
-      if (!releases) {
-        res = await fetch(API_RELEASE_LATEST, {
-          cache: "no-store",
-          headers: { Accept: "application/vnd.github+json" },
-        });
-        if (res.ok) {
-          const single = await res.json();
-          if (single && single.tag_name) {
-            releases = [single];
-            etag = res.headers.get("ETag") || "";
-          }
         }
       }
     }

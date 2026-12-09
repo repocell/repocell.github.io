@@ -1,9 +1,9 @@
-# Allow search engines to fetch headers/HTML so they MUST obey the
-# `X-Robots-Tag: noindex, nofollow, noarchive, nosnippet` directive and
-# never list this URL in search results (blocking `/` in robots.txt prevents
-# crawlers from seeing `noindex`, which can leave bare URLs indexed via backlinks).
+# Allow search engines to fetch HTML so they MUST obey the
+# `<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">`
+# directive and never list this URL in search results (blocking `/` in
+# robots.txt prevents crawlers from seeing `noindex`, which can leave bare
+# URLs indexed via backlinks).
 User-agent: *
-Disallow: /api/
 Allow: /
 
 # Block AI scrapers, web archives, and SEO/backlink crawlers completely

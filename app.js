@@ -65,6 +65,7 @@ const I18N = {
     "pkg.download": "Download",
     "pkg.copyLink": "Copy Link",
     "pkg.copyCmd": "Copy",
+    "pkg.noUpdateForLatest": "No update published for {latest} (showing {tag})",
     "pkg.emptyFilter": "No packages match the selected platform filter.",
     "pkg.fallbackTitle": "Open Release Mirror",
     "pkg.fallbackDesc":
@@ -169,6 +170,7 @@ const I18N = {
     "pkg.download": "İndir",
     "pkg.copyLink": "Linki Kopyala",
     "pkg.copyCmd": "Kopyala",
+    "pkg.noUpdateForLatest": "Bu sürüm ({latest}) için güncelleme yayınlanmadı (mevcut: {tag})",
     "pkg.emptyFilter": "Seçili platform filtresine uygun paket bulunamadı.",
     "pkg.fallbackTitle": "Sürüm Aynasını Aç",
     "pkg.fallbackDesc":
@@ -530,30 +532,32 @@ function classifyAsset(rawAsset) {
 
 function findRecommendedAsset(assets, visitor) {
   if (!assets.length) return null;
+  const fresh = assets.filter((a) => !a.isOutdated);
+  const pool = fresh.length ? fresh : assets;
   if (visitor.os === "windows") {
-    return assets.find((a) => a.kind === "winExe") || assets.find((a) => a.platform === "windows") || assets[0];
+    return pool.find((a) => a.kind === "winExe") || pool.find((a) => a.platform === "windows") || pool[0];
   }
   if (visitor.os === "linux") {
     if (visitor.distro === "deb") {
-      return assets.find((a) => a.kind === "deb") || assets.find((a) => a.kind === "flatpak") || assets.find((a) => a.platform === "linux") || assets[0];
+      return pool.find((a) => a.kind === "deb") || pool.find((a) => a.kind === "flatpak") || pool.find((a) => a.platform === "linux") || pool[0];
     }
     if (visitor.distro === "arch") {
-      return assets.find((a) => a.kind === "arch") || assets.find((a) => a.kind === "flatpak") || assets.find((a) => a.platform === "linux") || assets[0];
+      return pool.find((a) => a.kind === "arch") || pool.find((a) => a.kind === "flatpak") || pool.find((a) => a.platform === "linux") || pool[0];
     }
     if (visitor.distro === "rpm") {
-      return assets.find((a) => a.kind === "rpm") || assets.find((a) => a.kind === "flatpak") || assets.find((a) => a.platform === "linux") || assets[0];
+      return pool.find((a) => a.kind === "rpm") || pool.find((a) => a.kind === "flatpak") || pool.find((a) => a.platform === "linux") || pool[0];
     }
     return (
-      assets.find((a) => a.kind === "flatpak") ||
-      assets.find((a) => a.kind === "appimage") ||
-      assets.find((a) => a.kind === "deb") ||
-      assets.find((a) => a.kind === "arch") ||
-      assets.find((a) => a.platform === "linux") ||
-      assets[0]
+      pool.find((a) => a.kind === "flatpak") ||
+      pool.find((a) => a.kind === "appimage") ||
+      pool.find((a) => a.kind === "deb") ||
+      pool.find((a) => a.kind === "arch") ||
+      pool.find((a) => a.platform === "linux") ||
+      pool[0]
     );
   }
   if (visitor.os === "macos") {
-    return assets.find((a) => a.kind === "macos") || null;
+    return pool.find((a) => a.kind === "macos") || null;
   }
   return null;
 }
@@ -668,15 +672,44 @@ async function fetchStaticSnapshot() {
   }
 }
 
+function buildClassifiedAssetsWithFallback(validReleases, latest) {
+  if (!latest) return [];
+  const latestTag = latest.tag_name || latest.name || "";
+  const result = (latest.assets || []).map((raw) => ({
+    ...classifyAsset(raw),
+    releaseTag: latestTag,
+    latestTag,
+    isOutdated: false,
+  }));
+  const seenKinds = new Set(result.map((a) => a.kind));
+
+  for (const rel of validReleases) {
+    if (rel === latest) continue;
+    if (!latest.prerelease && rel.prerelease) continue;
+    const relTag = rel.tag_name || rel.name || "";
+    for (const raw of rel.assets || []) {
+      const item = classifyAsset(raw);
+      if (item.kind === "archive" || seenKinds.has(item.kind)) continue;
+      seenKinds.add(item.kind);
+      result.push({
+        ...item,
+        releaseTag: relTag,
+        latestTag,
+        isOutdated: Boolean(latestTag && relTag && latestTag !== relTag),
+      });
+    }
+  }
+
+  return result.sort((a, b) => a.order - b.order);
+}
+
 function hydrateReleases(releases, status, syncedAt) {
   const valid = normalizeReleases(releases);
   const latest = valid.find((r) => !r.prerelease) || valid[0] || null;
   state.releases = valid;
   state.latestRelease = latest;
   state.fingerprint = getReleasesFingerprint(valid);
-  state.classifiedAssets = latest
-    ? (latest.assets || []).map(classifyAsset).sort((a, b) => a.order - b.order)
-    : [];
+  state.classifiedAssets = buildClassifiedAssetsWithFallback(valid, latest);
   state.syncStatus = status;
   if (syncedAt) state.lastSyncAt = syncedAt;
 
@@ -1043,8 +1076,16 @@ function renderPackagesGrid() {
         `
         : "";
 
+      const outdatedBlock = asset.isOutdated
+        ? `
+          <div class="pkg-outdated-note">
+            ${escapeHtml(t("pkg.noUpdateForLatest", { latest: asset.latestTag, tag: asset.releaseTag }))}
+          </div>
+        `
+        : "";
+
       return `
-        <article class="pkg-card ${isRec ? "recommended" : ""}">
+        <article class="pkg-card ${isRec ? "recommended" : ""} ${asset.isOutdated ? "outdated" : ""}">
           <div class="pkg-top">
             <div class="pkg-identity">
               <div class="pkg-icon">${asset.icon}</div>
@@ -1062,6 +1103,8 @@ function renderPackagesGrid() {
             <span class="pkg-filename" title="${escapeHtml(asset.name)}">${escapeHtml(asset.name)}</span>
             <span class="pkg-size">${escapeHtml(formatSize(asset.size))}</span>
           </div>
+
+          ${outdatedBlock}
 
           ${cmdBlock}
 

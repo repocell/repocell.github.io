@@ -1,39 +1,39 @@
 {
   "owner": "repocell",
   "repo": "app-releases",
-  "generatedAt": "2026-12-14T17:57:09.415Z",
+  "generatedAt": "2026-12-14T18:33:37.506Z",
   "releases": [
     {
-      "tag_name": "v1.0.4",
-      "name": "v1.0.4",
-      "html_url": "https://github.com/repocell/app-releases/releases/tag/v1.0.4",
-      "published_at": "2026-12-14T17:56:24Z",
+      "tag_name": "v1.0.5",
+      "name": "v1.0.5",
+      "html_url": "https://github.com/repocell/app-releases/releases/tag/v1.0.5",
+      "published_at": "2026-12-14T18:32:46Z",
       "prerelease": false,
       "draft": false,
       "assets": [
         {
-          "name": "app-1.0.4-amd64.deb",
-          "size": 7703716,
-          "updated_at": "2026-12-14T17:56:55Z",
-          "browser_download_url": "https://github.com/repocell/app-releases/releases/download/v1.0.4/app-1.0.4-amd64.deb"
+          "name": "app-1.0.5-amd64.deb",
+          "size": 7695456,
+          "updated_at": "2026-12-14T18:33:21Z",
+          "browser_download_url": "https://github.com/repocell/app-releases/releases/download/v1.0.5/app-1.0.5-amd64.deb"
         },
         {
-          "name": "app-1.0.4-x64-setup.exe",
-          "size": 6314883,
-          "updated_at": "2026-12-14T17:56:39Z",
-          "browser_download_url": "https://github.com/repocell/app-releases/releases/download/v1.0.4/app-1.0.4-x64-setup.exe"
+          "name": "app-1.0.5-x64-setup.exe",
+          "size": 6326762,
+          "updated_at": "2026-12-14T18:33:00Z",
+          "browser_download_url": "https://github.com/repocell/app-releases/releases/download/v1.0.5/app-1.0.5-x64-setup.exe"
         },
         {
-          "name": "app-1.0.4-x86_64.flatpak",
-          "size": 6086984,
-          "updated_at": "2026-12-14T17:56:32Z",
-          "browser_download_url": "https://github.com/repocell/app-releases/releases/download/v1.0.4/app-1.0.4-x86_64.flatpak"
+          "name": "app-1.0.5-x86_64.flatpak",
+          "size": 6082776,
+          "updated_at": "2026-12-14T18:32:51Z",
+          "browser_download_url": "https://github.com/repocell/app-releases/releases/download/v1.0.5/app-1.0.5-x86_64.flatpak"
         },
         {
-          "name": "app-1.0.4-x86_64.pkg.tar.zst",
-          "size": 6832448,
-          "updated_at": "2026-12-14T17:56:47Z",
-          "browser_download_url": "https://github.com/repocell/app-releases/releases/download/v1.0.4/app-1.0.4-x86_64.pkg.tar.zst"
+          "name": "app-1.0.5-x86_64.pkg.tar.zst",
+          "size": 6832549,
+          "updated_at": "2026-12-14T18:33:14Z",
+          "browser_download_url": "https://github.com/repocell/app-releases/releases/download/v1.0.5/app-1.0.5-x86_64.pkg.tar.zst"
         }
       ]
     },

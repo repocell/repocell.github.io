@@ -1,7 +1,7 @@
 {
   "owner": "repocell",
   "repo": "app-releases",
-  "generatedAt": "2026-12-25T22:12:24.748Z",
+  "generatedAt": "2026-12-25T22:45:17.117Z",
   "releases": [
     {
       "tag_name": "v1.0.6",
@@ -13,8 +13,8 @@
       "assets": [
         {
           "name": "app-1.0.6-amd64.AppImage",
-          "size": 120637944,
-          "updated_at": "2026-12-19T14:21:22Z",
+          "size": 120490488,
+          "updated_at": "2026-12-25T22:44:48Z",
           "browser_download_url": "https://github.com/repocell/app-releases/releases/download/v1.0.6/app-1.0.6-amd64.AppImage"
         },
         {
